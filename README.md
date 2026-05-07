@@ -38,3 +38,53 @@ npm run release:win
 ## 仓库地址
 
 - Gitee: [https://gitee.com/twilight-and-morning-mist/corner-todo](https://gitee.com/twilight-and-morning-mist/corner-todo)
+
+## 如何更新下一个版本
+#### STEP1: 修改版本号
+
+```cmd
+npm version 0.1.0-beta.3 --no-git-tag-version
+```
+
+* 验证: 确认版本号已经同步到 package.json 和 package-lock.json 。
+
+```cmd
+Get-Content .\package.json | Select-String '"version"'
+Get-Content .\package-lock.json | Select-String '"version"' 
+```
+
+#### STEP2: 删除 `release-dist`
+
+> 需要把程序关了, 手动删除; 
+
+```cmd
+Remove-Item .\release-dist -Recurse -Force
+```
+
+#### STEP3: 重新生成dist
+
+> 这里不要改脚本源码，直接临时覆盖环境变量即可。
+
+```cmd
+$env:GITEE_RELEASE_TAG="v0.1-beta.3"
+npm run release:win
+```
+
+* 验证: 检查构建产物是否生成(看看版本号是不是新的)
+
+```cmd
+Get-ChildItem .\release-dist
+Get-ChildItem .\updates\win32\x64
+```
+
+#### STEP4: 推送到远端
+
+```cmd
+git add package.json package-lock.json release-dist updates\win32\x64
+git commit -m "feat: release 0.1.0-beta.3"
+git push origin master
+```
+
+#### STEP5: 在gitee手动上传Releas
+
+1. 记得把md文档改下
