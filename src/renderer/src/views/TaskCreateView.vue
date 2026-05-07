@@ -17,6 +17,13 @@ interface GitSyncStatus {
   lastResult: 'idle' | 'success' | 'warning' | 'error'
 } // 新建任务窗口只关心按钮显隐、loading 和提示文案所需的最小 Git 同步状态字段，避免页面继续感知主进程更多实现细节
 
+interface AppUpdateStatus {
+  phase: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'unsupported'
+  message: string
+  version: string
+  percent: number
+} // 新建任务窗口只保留应用更新流程最小状态字段，便于按钮、进度条和轻提示统一复用同一份主进程快照
+
 const taskGroup = ref('') // 新建任务窗口单独维护组别输入，提交后由主页面决定实际分组颜色
 const newTaskGroup = ref('') // 第二行单独维护新增组别输入，避免和任务提交选择框互相覆盖
 const newTaskGroupIsCounter = ref(false) // 新增组别时单独记录是否计数组，避免普通组和计数组共用一套模糊表单
@@ -33,6 +40,8 @@ const todoStorageDir = ref('') // 当前生效任务存储目录单独缓存，�
 const gitSyncStatus = ref<GitSyncStatus>({ isConfigured: false, isSyncing: false, hasPendingSync: false, remoteUrl: '', branch: 'master', lastMessage: '尚未配置数据同步', lastResult: 'idle' }) // Git 同步状态统一缓存主进程快照，保证按钮 loading、禁用和远程地址展示都只认这一份真实状态
 const gitRemoteUrlDialogVisible = ref(false) // 首次点击数据同步按钮时单独控制 HTTPS 地址输入弹框显隐，避免把输入流程和普通手动同步按钮逻辑混在一起
 const gitRemoteUrlInput = ref('') // 首次配置同步地址时单独维护输入框草稿，避免关闭弹框后残留旧地址影响下一次输入
+const appUpdateStatus = ref<AppUpdateStatus>({ phase: 'idle', message: '尚未检查更新', version: '', percent: 0 }) // 应用更新状态统一缓存主进程快照，保证按钮文案、弹窗说明和进度条只认这一份真实进度
+const appUpdateDialogVisible = ref(false) // 检测到更新或下载过程中单独控制进度弹窗显隐，避免把短提示和长流程进度混在一起
 const editingTaskGroupId = ref('') // 当前进入改名态的任务组主键单独缓存，保证同一时间只编辑一个任务组
 const editingTaskGroupName = ref('') // 当前改名输入框草稿单独缓存，避免直接改动原任务组列表导致界面闪动
 const editingTaskGroupIsCounter = ref(false) // 当前编辑态同时维护是否计数组，避免用户想改组配置时还要退出当前编辑态再找别的入口
@@ -76,6 +85,37 @@ const loadGitSyncStatus = async () => {
   applyGitSyncStatus(await window.api.getGitSyncStatus()) // 页面挂载后立即读取一次主进程同步状态，保证按钮从首次显示开始就和真实 push 状态一致
 } // Git 同步状态初始化读取单独收口，便于后续手动同步完成后继续复用
 
+const isAppUpdateBusy = computed(() => ['checking', 'available', 'downloading', 'downloaded'].includes(appUpdateStatus.value.phase)) // 检查中、开始下载、下载中和即将安装都统一视为更新流程进行中，避免按钮被重复点击
+
+const appUpdateButtonText = computed(() => {
+  if (appUpdateStatus.value.phase === 'checking') return '检查中' // 主进程还在请求远程元数据时按钮只提示当前正在检查，避免用户误以为无响应
+  if (appUpdateStatus.value.phase === 'available' || appUpdateStatus.value.phase === 'downloading') return `下载中 ${Math.round(appUpdateStatus.value.percent)}%` // 检测到新版本后按钮直接回显下载进度，方便用户即使关闭弹窗也能看到当前状态
+  if (appUpdateStatus.value.phase === 'downloaded') return '安装中' // 下载完成后按钮切到安装中，明确告知应用即将退出并安装新版本
+  return '检查更新' // 空闲、失败、已最新和开发环境不支持时按钮统一回到基础文案，允许用户后续再次发起检查
+}) // 更新按钮文案统一按主进程状态快照推导，避免模板里直接写多层条件表达式
+
+const appUpdateDialogTitle = computed(() => {
+  if (appUpdateStatus.value.phase === 'checking') return '检查更新中' // 检查阶段弹窗标题只强调当前正在向远程更新源发起检测
+  if (appUpdateStatus.value.phase === 'downloaded') return '准备安装更新' // 下载完成后标题改成准备安装，便于用户理解下一步会自动重启
+  return '应用更新' // 检测到更新和下载中阶段统一保留通用标题，减少文案切换带来的认知跳跃
+}) // 更新进度弹窗标题集中推导，避免模板里继续拼复杂条件判断
+
+const appUpdateProgressStatus = computed(() => appUpdateStatus.value.phase === 'downloaded' ? 'success' : '') // 下载完成后把进度条切成成功态，直观提示用户下一步就是自动安装和重启
+
+const applyAppUpdateStatus = (latestStatus: AppUpdateStatus, shouldNotifyTerminalState = false) => {
+  appUpdateStatus.value = latestStatus // 页面所有更新相关展示统一只认主进程返回的最新快照，避免本地自行猜测进度或版本号
+  console.log('[task-create] 已刷新应用更新状态:', '阶段=', latestStatus.phase, '版本=', latestStatus.version || '未返回', '进度=', latestStatus.percent, '消息=', latestStatus.message) // 每次更新状态变化都完整打印到控制台，便于你实时查看检查、下载和安装链路
+  appUpdateDialogVisible.value = ['checking', 'available', 'downloading', 'downloaded'].includes(latestStatus.phase) // 只有更新长流程进行中时才显示进度弹窗，避免“已是最新版本”这类轻结果打断当前录入
+  if (!shouldNotifyTerminalState) return
+  if (latestStatus.phase === 'not-available') showTaskCreateMessage('info', latestStatus.message) // 没有新版本时直接给轻提示即可，不需要继续保留进度弹窗
+  if (latestStatus.phase === 'error' || latestStatus.phase === 'unsupported') showTaskCreateMessage('warning', latestStatus.message) // 检查失败或开发环境不支持时统一给警告提示，便于用户立即知道原因
+  if (latestStatus.phase === 'downloaded') showTaskCreateMessage('success', latestStatus.message) // 下载完成后在自动重启前补一条成功提示，让用户明确知道应用会马上安装新版本
+} // 应用更新状态写入页面的入口单独收口，避免初始化读取、按钮触发和事件广播各自维护不同展示逻辑
+
+const loadAppUpdateStatus = async () => {
+  applyAppUpdateStatus(await window.api.getAppUpdateStatus()) // 页面挂载后立即读取一次当前更新状态，保证窗口晚于主进程创建时也能恢复真实进度展示
+} // 自动更新状态初始化读取单独收口，便于后续窗口重新打开时继续复用
+
 const openGitRemoteUrlDialog = () => {
   gitRemoteUrlInput.value = gitSyncStatus.value.remoteUrl // 打开输入弹框前优先带上当前已保存地址，方便用户修改远程仓库时不必从头重输
   gitRemoteUrlDialogVisible.value = true // 只有首次未配置或用户需要改地址时才显示输入弹框，保持手动同步主流程足够直接
@@ -108,6 +148,12 @@ const triggerGitSync = async () => {
   await loadGitSyncStatus() // 手动同步结束后立即刷新主进程状态快照，保证按钮 loading、最近结果和提示文案与真实执行结果一致
   showTaskCreateMessage(syncResult.success ? 'success' : 'warning', syncResult.message) // 手动同步成功失败都统一走本地轻提示，让用户即时知道这次 push 的真实结果
 } // 数据同步按钮统一走这里分流首次配置和后续手动同步，避免模板里直接写复杂条件判断
+
+const triggerAppUpdateCheck = async () => {
+  if (isAppUpdateBusy.value) return // 更新流程进行中时按钮已经禁用，这里额外兜底一次避免极端情况下重复点击
+  console.log('[task-create] 用户点击检查更新按钮，开始请求主进程检查更新') // 手动检查更新入口统一打印日志，便于控制台确认按钮点击已经真正落到 IPC 链路
+  applyAppUpdateStatus(await window.api.checkAppForUpdates()) // 点击按钮后立即让主进程发起更新检查，并先同步一次返回快照减少界面等待感
+} // “检查更新”按钮统一走这里发起主进程自动更新链路，避免模板里直接调用 IPC 细节
 
 const openTodoStorageLocation = async () => {
   const openResult = await window.api.openTodoStorageLocation()
@@ -181,8 +227,6 @@ const createTaskGroupDraft = (taskGroupName: string, taskGroupColor: string): Ta
 }) // 子窗口新增组别时直接使用组件回传的最终颜色和其它草稿创建任务组，避免父层继续维护颜色 UI 状态
 
 const getTaskGroupById = (groupId: string) => taskGroups.value.find(item => item.groupId === groupId) // 组别编辑和删除都统一按 groupId 找目标项，避免改名后再靠组名匹配产生歧义
-
-const getTaskGroupUsageCount = (groupId: string) => getTaskGroupById(groupId)?.usageCount || 0 // 删除按钮是否显示统一依赖动态使用次数，避免模板里重复拼接空值兜底
 
 const clearPendingTaskGroupClick = () => {
   if (pendingTaskGroupClickTimer.value === null) return // 当前没有待执行的单击选择时直接跳过，避免重复 clearTimeout
@@ -374,6 +418,10 @@ const stopGitSyncStatusChangedListening = window.api.onGitSyncStatusChanged(stat
   applyGitSyncStatus(status) // 主进程同步状态一旦变化就立即回写当前页面，保证按钮 loading 和禁用状态能够实时跟上自动 push 进度
 })
 
+const stopAppUpdateStatusChangedListening = window.api.onAppUpdateStatusChanged(status => {
+  applyAppUpdateStatus(status, true) // 主进程自动更新状态变化后立即回写当前页面，保证按钮文案、进度弹窗和安装提示实时刷新
+})
+
 onMounted(() => {
   ensureHiddenTaskCreateScrollbarStyle() // 页面挂载后先注入隐藏滚动条规则，确保当前 Electron 子窗口滚动区域从首次渲染开始就不显示滚动条
   markTaskCreateScrollContainer() // 给当前滚动容器补上专用标记，确保隐藏滚动条规则只影响这个页面的滚动区域
@@ -381,10 +429,12 @@ onMounted(() => {
   void loadHistoricalPendingTasks() // 新建任务窗口挂载后立即准备历史未完成任务列表，方便用户直接把延期任务移到今天继续处理
   void loadTodoStorageLocation() // 新建任务窗口挂载后同步读取当前生效目录，保证底部两个按钮从首次显示起就指向真实路径
   void loadGitSyncStatus() // 新建任务窗口挂载后同步读取 Git 同步状态，保证“数据同步”按钮从首次显示开始就反映真实配置和 loading 状态
+  void loadAppUpdateStatus() // 新建任务窗口挂载后同步读取当前应用更新状态，保证按钮和进度弹窗能恢复主进程真实进度
 })
 
 onBeforeUnmount(() => {
   stopGitSyncStatusChangedListening() // 当前窗口关闭前及时解绑 Git 同步状态监听，避免窗口重复打开后叠加多份广播订阅
+  stopAppUpdateStatusChangedListening() // 当前窗口关闭前同步解绑自动更新状态监听，避免重复打开窗口后叠加多份进度广播
 })
 </script>
 
@@ -418,19 +468,28 @@ onBeforeUnmount(() => {
     <TaskCreateHistoricalPanel :historical-pending-tasks="historicalPendingTasks" :moving-historical-task-key="movingHistoricalTaskKey"
       :on-move-historical-task-to-today="moveHistoricalTaskToToday">
     </TaskCreateHistoricalPanel>
+
+
+    <!-- 底部按钮区 -->
     <div style="margin-top: 10px;">
       <el-button round @click="openTodoStorageLocation">打开存储位置</el-button>
       <el-button round @click="selectTodoStorageLocation">选择存储位置</el-button>
-      <el-button round :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing" @click="triggerGitSync">{{ gitSyncStatus.isSyncing ? '数据同步中' : '数据同步' }}</el-button>
+      <el-button round :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing" @click="triggerGitSync">{{ gitSyncStatus.isSyncing ?
+        '数据同步中' : '数据同步' }}</el-button>
+      <el-button round :loading="isAppUpdateBusy" :disabled="isAppUpdateBusy" @click="triggerAppUpdateCheck">{{ appUpdateButtonText }}</el-button>
       <!-- 当前目录只做页面内轻量展示，方便用户确认这两个按钮操作的是哪一个真实文件夹 -->
       <div style="margin-top: 8px; color: #909399; font-size: 12px; line-height: 1.6;">当前存储位置: {{ todoStorageDir || '读取中...' }}</div>
       <!-- Git 同步状态轻量展示最近结果和远程地址，方便用户确认自动 push 当前是否已启用 -->
-      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">同步状态: {{ gitSyncStatus.lastMessage || (gitSyncStatus.isConfigured ? '已配置自动同步' : '尚未配置数据同步') }}</div>
+      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">同步状态: {{ gitSyncStatus.lastMessage ||
+        (gitSyncStatus.isConfigured ? '已配置自动同步' : '尚未配置数据同步') }}</div>
       <!-- 已配置远程地址后把当前仓库地址轻量展示出来，方便用户核对后续 push 目标是否正确 -->
       <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">远程仓库: {{ gitSyncStatus.remoteUrl || '未配置' }}</div>
+      <!-- 应用更新状态轻量展示当前最近结果，方便用户在不打开进度弹窗时也能看到最后一次检查结论 -->
+      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">更新状态: {{ appUpdateStatus.message }}</div>
     </div>
 
-    <el-dialog v-model="gitRemoteUrlDialogVisible" title="配置数据同步" width="640px" :close-on-click-modal="false" :close-on-press-escape="!gitSyncStatus.isSyncing" :show-close="!gitSyncStatus.isSyncing" style="max-width: calc(100vw - 32px);">
+    <el-dialog v-model="gitRemoteUrlDialogVisible" title="配置数据同步" width="640px" :close-on-click-modal="false"
+      :close-on-press-escape="!gitSyncStatus.isSyncing" :show-close="!gitSyncStatus.isSyncing" style="max-width: calc(100vw - 32px);">
       <!-- 首次配置时只保留一个输入框和最小提示文案，避免把简单的 HTTPS 地址录入做成复杂表单 -->
       <div style="display: flex; flex-direction: column; gap: 12px;">
         <div style="color: #606266; line-height: 1.6;">请输入 HTTPS 的 Git 地址，例如: https://gitee.com/twilight-and-morning-mist/corner-todo_data</div>
@@ -439,9 +498,21 @@ onBeforeUnmount(() => {
       <template #footer>
         <div style="display: flex; justify-content: flex-end; gap: 8px;">
           <el-button :disabled="gitSyncStatus.isSyncing" @click="closeGitRemoteUrlDialog">取消</el-button>
-          <el-button type="primary" :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing" @click="submitGitRemoteUrl">确认并同步</el-button>
+          <el-button type="primary" :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing"
+            @click="submitGitRemoteUrl">确认并同步</el-button>
         </div>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="appUpdateDialogVisible" :title="appUpdateDialogTitle" width="520px" :close-on-click-modal="false"
+      :close-on-press-escape="false" :show-close="false" style="max-width: calc(100vw - 32px);">
+      <!-- 应用更新长流程统一在当前弹窗里展示，避免下载过程中只靠按钮文案变化导致用户感知不明显 -->
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="color: #606266; line-height: 1.6;">{{ appUpdateStatus.message }}</div>
+        <el-progress :percentage="Math.round(appUpdateStatus.percent)" :status="appUpdateProgressStatus"></el-progress>
+        <div style="color: #909399; font-size: 12px; line-height: 1.6;">当前版本: {{ appUpdateStatus.version || '未返回版本号' }}</div>
+        <div style="color: #909399; font-size: 12px; line-height: 1.6;">下载完成后将自动安装并重启应用</div>
+      </div>
     </el-dialog>
 
   </div>

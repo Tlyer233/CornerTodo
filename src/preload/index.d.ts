@@ -38,6 +38,13 @@ interface MoveHistoricalTaskToTodayResult {
   message: string
 } // 历史任务移动结果只保留成功标记和提示文案，足够支撑当前跨进程返回类型
 
+interface AppUpdateStatus {
+  phase: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'unsupported'
+  message: string
+  version: string
+  percent: number
+} // 自动更新状态声明在 preload 类型文件内联维护，保证渲染层调用更新桥接时能拿到完整状态提示和进度字段
+
 interface WindowApi {
   // ======================= 置顶窗口 ==============================
   getPinState: () => Promise<boolean> // 获取主进程真实置顶状态
@@ -66,10 +73,13 @@ interface WindowApi {
   getGitSyncStatus: () => Promise<{ isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }> // 获取 Git 同步当前状态，便于页面控制按钮 loading 和首配交互
   configureGitSyncRemoteAndSync: (remoteUrl: string) => Promise<{ success: boolean; message: string }> // 首次保存 HTTPS 远程地址后立即执行首次同步
   manualGitSync: () => Promise<{ success: boolean; message: string }> // 已配置远程地址后手动执行一次完整 Git push
+  getAppUpdateStatus: () => Promise<AppUpdateStatus> // 获取当前自动更新状态快照，便于页面初始化时恢复最近一次检查或下载进度
+  checkAppForUpdates: () => Promise<AppUpdateStatus> // 手动发起应用更新检查，并返回主进程当前最新状态
   onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void) => () => void // 监听新建任务子窗口提交结果，并返回解绑函数
   onTaskGroupsChanged: (callback: () => void) => () => void // 监听任务组新增、改名、删除后的统一刷新事件，并返回解绑函数
   onTodayTasksChanged: (callback: () => void) => () => void // 监听历史任务移到今日后的统一刷新事件，并返回解绑函数
   onGitSyncStatusChanged: (callback: (status: { isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }) => void) => () => void // 监听 Git 同步状态变化，保证按钮 loading 和禁用状态实时刷新
+  onAppUpdateStatusChanged: (callback: (status: AppUpdateStatus) => void) => () => void // 监听自动更新状态变化，保证检查中、下载中和即将安装等状态能实时回显到页面
 }
 
 declare global {

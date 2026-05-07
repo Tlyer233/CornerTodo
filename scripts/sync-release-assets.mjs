@@ -6,7 +6,7 @@ const distDir = path.join(projectRootDir, process.env.RELEASE_DIST_DIR || 'relea
 const updateAssetsDir = path.join(projectRootDir, 'updates', 'win32', 'x64') // Gitee raw 更新目录固定放在仓库内 updates/win32/x64，方便应用内自动更新按平台和架构定位同一路径
 const giteeOwner = process.env.GITEE_RELEASE_OWNER || 'twilight-and-morning-mist' // Release 资源默认发布到当前 Gitee 仓库，可按需通过环境变量覆盖仓库 owner
 const giteeRepo = process.env.GITEE_RELEASE_REPO || 'corner-todo' // Release 资源默认发布到当前 Gitee 仓库，可按需通过环境变量覆盖仓库名
-const giteeReleaseTag = process.env.GITEE_RELEASE_TAG || 'v0.1-beta.1' // 当前 beta 版本按用户要求固定发布到 v0.1-beta.1，后续新版本也可用环境变量覆写
+const giteeReleaseTag = process.env.GITEE_RELEASE_TAG || 'v0.1-beta.2' // 当前 beta 版本按用户要求固定发布到 v0.1-beta.2，后续新版本也可用环境变量覆写
 const giteeReleaseAssetBaseUrl = `https://gitee.com/${giteeOwner}/${giteeRepo}/releases/download/${giteeReleaseTag}` // 自动更新元数据里的安装包下载地址统一改成 Release 附件直链，绕开 Gitee raw 下载大文件 403
 
 const rewriteUpdateManifestAssetUrl = async (manifestFilePath) => {

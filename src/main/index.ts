@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, Menu, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { AppUpdater } from './AppUpdater'
@@ -24,7 +24,12 @@ if (!hasSingleInstanceLock) {
     () => reportPanelWindowManager?.isWindowVisible() ?? false,
     () => reportPanelWindowManager?.closeWindow()
   ) // 主窗口管理器只协调主窗口与自动隐藏逻辑
-  const appUpdater = new AppUpdater() // 应用内自动更新单独交给独立服务，避免把更新检测和业务 IPC 混杂在主入口里难以维护
+  const appUpdater = new AppUpdater(status => {
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (window.isDestroyed()) return // 广播更新状态前先过滤已销毁窗口，避免窗口关闭后继续向无效 webContents 发消息
+      window.webContents.send('app-updater:status-changed', status) // 更新状态统一广播给所有窗口，让新建任务窗口也能实时显示检查、下载和安装进度
+    })
+  }) // 应用内自动更新单独交给独立服务，避免把更新检测和业务 IPC 混杂在主入口里难以维护
   const gitSyncService = new GitSyncService() // Git 数据同步统一交给独立主进程服务，避免把 Git 初始化、push 队列和 IPC 细节散落到各个存储模块
   taskCreateWindowManager = new TaskCreateWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 新建任务窗口管理器独立负责创建与关闭逻辑
   reportPanelWindowManager = new ReportPanelWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 报告窗口管理器独立负责创建与关闭逻辑
@@ -128,10 +133,12 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('git-sync:get-status', () => gitSyncService.getStatus()) // 页面打开时统一读取 Git 同步当前状态，保证按钮 loading 和是否已配置直接对齐主进程真实值
     ipcMain.handle('git-sync:configure-and-sync', (_, remoteUrl: string) => gitSyncService.configureRemoteAndSync(remoteUrl)) // 首次配置 HTTPS 远程地址后立即执行首次同步，满足用户只点一次按钮就把数据推上去的要求
     ipcMain.handle('git-sync:manual-sync', () => gitSyncService.manualSync()) // 已配置远程地址后手动点击“数据同步”统一走这一条主进程同步入口
+    ipcMain.handle('app-updater:get-status', () => appUpdater.getStatus()) // 新建任务窗口打开时先读取当前更新状态快照，避免晚于主进程创建窗口时丢失最近一次进度
+    ipcMain.handle('app-updater:check-for-updates', () => appUpdater.checkForUpdates()) // “检查更新”按钮统一走主进程自动更新服务，保证远程请求和安装动作都在主进程执行
 
     // ======================== 托盘 ====================================
     mainWindowManager.createWindow() // 启动时先创建隐藏窗口，保持托盘常驻后台
-    if (!is.dev) appUpdater.start() // 仅在正式打包环境启动自动更新，避免开发模式每次调试都去请求线上更新源
+    if (!is.dev) appUpdater.start() // 正式打包环境启动时先绑定自动更新监听，但不主动检查，改成由按钮显式触发
     appTray = new Tray(icon) // 创建托盘图标入口
     appTray.setToolTip('CornerTODO') // 托盘悬浮提示文案
     appTray.setContextMenu(

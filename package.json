@@ -1,6 +1,6 @@
 {
     "name": "corner-todo",
-    "version": "0.1.0-beta.1",
+    "version": "0.1.0-beta.2",
     "description": "CornerTODO desktop application",
     "main": "./out/main/index.js",
     "author": "1594365335@qq.com",
@@ -60,17 +60,21 @@
         ],
         "asar": true,
         "npmRebuild": false,
-        "publish": [{
-            "provider": "generic",
-            "url": "https://gitee.com/twilight-and-morning-mist/corner-todo/raw/master/updates/win32/x64"
-        }],
+        "publish": [
+            {
+                "provider": "generic",
+                "url": "https://gitee.com/twilight-and-morning-mist/corner-todo/raw/master/updates/win32/x64"
+            }
+        ],
         "win": {
-            "target": [{
-                "target": "nsis",
-                "arch": [
-                    "x64"
-                ]
-            }],
+            "target": [
+                {
+                    "target": "nsis",
+                    "arch": [
+                        "x64"
+                    ]
+                }
+            ],
             "signAndEditExecutable": false,
             "executableName": "CornerTODO",
             "icon": "resources/icon.png"

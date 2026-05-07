@@ -39,6 +39,13 @@ interface MoveHistoricalTaskToTodayResult {
   message: string
 } // 历史任务移动结果只保留当前 IPC 真实返回字段，保持 preload 类型依赖最小
 
+interface AppUpdateStatus {
+  phase: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'unsupported'
+  message: string
+  version: string
+  percent: number
+} // 自动更新状态在 preload 侧内联声明，保证渲染层能直接拿到检查、下载和安装进度所需的最小字段
+
 // 暴露给render的接口
 const api = {
   getPinState: (): Promise<boolean> => ipcRenderer.invoke('window:get-pin-state'), // 读取主进程真实置顶状态
@@ -63,6 +70,8 @@ const api = {
   getGitSyncStatus: (): Promise<{ isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }> => ipcRenderer.invoke('git-sync:get-status'), // 读取 Git 同步当前状态，页面用它控制按钮 loading、禁用和首次配置交互
   configureGitSyncRemoteAndSync: (remoteUrl: string): Promise<{ success: boolean; message: string }> => ipcRenderer.invoke('git-sync:configure-and-sync', remoteUrl), // 首次保存 HTTPS 远程地址后立即执行首次同步，避免页面层拆成两次操作
   manualGitSync: (): Promise<{ success: boolean; message: string }> => ipcRenderer.invoke('git-sync:manual-sync'), // 已完成首次配置后手动点击数据同步按钮时立即执行一次完整 push
+  getAppUpdateStatus: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:get-status'), // 页面打开时先读取当前自动更新状态快照，避免错过主进程已发生的检查或下载进度
+  checkAppForUpdates: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:check-for-updates'), // “检查更新”按钮统一让主进程发起远程更新检查并返回最新状态
   onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void): (() => void) => {
     const listener = (_event, taskPayload: CreateTaskEntity) => callback(taskPayload) // 主窗口监听子窗口提交结果，并把纯任务表单结果交给页面处理
     ipcRenderer.on('task:create-submitted', listener)
@@ -82,6 +91,11 @@ const api = {
     const listener = (_event, status: { isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }) => callback(status) // 主进程同步状态变化后立即回推给页面，保证按钮 loading 和禁用状态实时跟上真实 push 进度
     ipcRenderer.on('git-sync:status-changed', listener)
     return () => ipcRenderer.removeListener('git-sync:status-changed', listener) // 页面卸载时同步解绑 Git 同步状态监听，避免窗口重复打开后叠加多份订阅
+  },
+  onAppUpdateStatusChanged: (callback: (status: AppUpdateStatus) => void): (() => void) => {
+    const listener = (_event, status: AppUpdateStatus) => callback(status) // 主进程自动更新状态一旦变化就立即回推给页面，保证进度条和按钮文案始终跟上真实下载进度
+    ipcRenderer.on('app-updater:status-changed', listener)
+    return () => ipcRenderer.removeListener('app-updater:status-changed', listener) // 页面卸载时同步解绑自动更新状态监听，避免重复打开窗口后叠加多份进度广播
   }
 }
 
