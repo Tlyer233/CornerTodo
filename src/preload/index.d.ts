@@ -1,0 +1,80 @@
+import { ElectronAPI } from '@electron-toolkit/preload'
+
+interface CreateTaskEntity {
+  taskGroup: string
+  taskContext: string
+  counterValue?: number
+} // preload 声明文件内联最小任务创建结构，避免 node 侧类型检查再去加载渲染层带运行时代码的模块
+
+interface TaskGroupEntity {
+  groupId: string
+  taskGroup: string
+  taskGroupColor: string
+  groupType: 'normal' | 'counter'
+  counterInitialValue: number
+  counterUnit: string
+  usageCount?: number
+} // preload 声明文件只保留任务组跨进程通信真正需要的字段，避免把渲染层工具函数一起卷进 node typecheck
+
+interface TodoTask {
+  finished: boolean
+  taskContext: string
+  counterValue?: number
+  taskGroupInfo?: TaskGroupEntity
+  taskTime: string
+  completedTime?: string
+  subtasks?: TodoTask[]
+} // preload 声明文件内联任务实体结构，让主进程和渲染层在类型层面继续共享同一份核心字段语义
+
+interface HistoricalPendingTaskItem {
+  sourceDateKey: string
+  sourceIndex: number
+  task: TodoTask
+  pendingSubtasks?: TodoTask[]
+} // 历史未完成任务列表声明同样在 preload 侧独立内联，避免把渲染层运行时代码引入 node 编译链路
+
+interface MoveHistoricalTaskToTodayResult {
+  moved: boolean
+  message: string
+} // 历史任务移动结果只保留成功标记和提示文案，足够支撑当前跨进程返回类型
+
+interface WindowApi {
+  // ======================= 置顶窗口 ==============================
+  getPinState: () => Promise<boolean> // 获取主进程真实置顶状态
+  togglePinState: () => Promise<boolean> // 切换置顶并返回最新状态
+
+  // ======================= 打开新增任务窗口 ==============================
+  openTaskCreateWindow: () => Promise<void> // 打开居中的新建任务 Electron 子窗口
+  openReportPanelWindow: () => Promise<void> // 打开居中的报告面板 Electron 子窗口
+  submitCreateTask: (taskPayload: CreateTaskEntity) => Promise<void> // 提交新建任务窗口采集到的组别和任务名称
+
+
+  readTaskGroups: () => Promise<TaskGroupEntity[]> // 读取固定 TaskGroup.json 中的全部任务组配置
+  saveTaskGroups: (taskGroups: TaskGroupEntity[]) => Promise<TaskGroupEntity[]> // 批量保存固定任务组文件并返回最新任务组列表
+  createTaskGroup: (taskGroup: TaskGroupEntity) => Promise<TaskGroupEntity[]> // 新建单个任务组并返回最新任务组列表
+  updateTaskGroup: (sourceGroupId: string, taskGroup: TaskGroupEntity) => Promise<TaskGroupEntity[]> // 按 groupId 更新任务组配置并返回最新任务组列表
+  deleteTaskGroup: (groupId: string) => Promise<TaskGroupEntity[]> // 删除指定任务组并返回最新任务组列表
+  readTodoTasksByDate: (dateKey: string) => Promise<TodoTask[]> // 读取指定日期的任务列表
+  saveTodoTasksByDate: (dateKey: string, tasks: TodoTask[]) => Promise<string> // 保存指定日期的任务列表并返回落盘路径
+  deleteTodoTasksByDate: (dateKey: string) => Promise<void> // 删除指定日期的任务文件
+  listTodoDateFiles: () => Promise<string[]> // 获取当前全部已持久化的每日任务文件
+  listHistoricalPendingTasks: () => Promise<HistoricalPendingTaskItem[]> // 获取历史未完成顶层任务列表，并保留来源日期和顶层索引
+  moveHistoricalTaskToToday: (sourceDateKey: string, sourceIndex: number) => Promise<MoveHistoricalTaskToTodayResult> // 把指定来源文件里的顶层任务移动到今天文件
+  getTodoStorageLocation: () => Promise<{ storageDir: string; usesDefault: boolean }> // 获取当前生效任务存储目录，便于页面显示当前路径语义
+  selectTodoStorageLocation: () => Promise<{ changed: boolean; storageDir: string; usesDefault: boolean }> // 打开系统目录选择器并切换全局任务存储目录
+  openTodoStorageLocation: () => Promise<{ opened: boolean; storageDir: string; message: string }> // 打开当前生效任务存储目录，便于用户直接查看文件
+  getGitSyncStatus: () => Promise<{ isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }> // 获取 Git 同步当前状态，便于页面控制按钮 loading 和首配交互
+  configureGitSyncRemoteAndSync: (remoteUrl: string) => Promise<{ success: boolean; message: string }> // 首次保存 HTTPS 远程地址后立即执行首次同步
+  manualGitSync: () => Promise<{ success: boolean; message: string }> // 已配置远程地址后手动执行一次完整 Git push
+  onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void) => () => void // 监听新建任务子窗口提交结果，并返回解绑函数
+  onTaskGroupsChanged: (callback: () => void) => () => void // 监听任务组新增、改名、删除后的统一刷新事件，并返回解绑函数
+  onTodayTasksChanged: (callback: () => void) => () => void // 监听历史任务移到今日后的统一刷新事件，并返回解绑函数
+  onGitSyncStatusChanged: (callback: (status: { isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }) => void) => () => void // 监听 Git 同步状态变化，保证按钮 loading 和禁用状态实时刷新
+}
+
+declare global {
+  interface Window {
+    electron: ElectronAPI
+    api: WindowApi
+  }
+}
