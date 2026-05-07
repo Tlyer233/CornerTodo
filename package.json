@@ -1,6 +1,6 @@
 {
     "name": "corner-todo",
-    "version": "0.1.0-beta.2",
+    "version": "0.1.0-beta.3",
     "description": "CornerTODO desktop application",
     "main": "./out/main/index.js",
     "author": "1594365335@qq.com",
