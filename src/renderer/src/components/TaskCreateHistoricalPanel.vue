@@ -33,7 +33,8 @@ const HISTORICAL_GROUP_PAGE_SIZE = 4 // 每个分组内部固定每页 4 条，�
 const HISTORICAL_GROUP_VISIBLE_TAB_COUNT = 4 // 左侧分组区固定只露出 4 个 tab，高出的组别交给内部滚动容器承接
 const HISTORICAL_GROUP_TAB_HEIGHT = 38 // 左侧每个 tab 继续保持当前最小高度，方便按固定口径计算可视区域高度
 const HISTORICAL_GROUP_TAB_GAP = 8 // 左侧 tab 之间继续保留 8px 间距，和当前卡片排版节奏保持一致
-const HISTORICAL_GROUP_LIST_HEIGHT = HISTORICAL_GROUP_VISIBLE_TAB_COUNT * HISTORICAL_GROUP_TAB_HEIGHT + (HISTORICAL_GROUP_VISIBLE_TAB_COUNT - 1) * HISTORICAL_GROUP_TAB_GAP // 左侧分组区总高度固定成恰好容纳 4 个 tab，右侧任务列表也复用同一高度口径
+const HISTORICAL_GROUP_LIST_HEIGHT = HISTORICAL_GROUP_VISIBLE_TAB_COUNT * HISTORICAL_GROUP_TAB_HEIGHT + (HISTORICAL_GROUP_VISIBLE_TAB_COUNT - 1) * HISTORICAL_GROUP_TAB_GAP  // 左侧分组区总高度固定成恰好容纳 4 个 tab，右侧任务列表也复用同一高度口径
+const HISTORICAL_GROUP_PANEL_EXTRA_HEIGHT = 12 // 外层盒子只额外补一点高度专门给底部分页留空间，避免分页按钮下半部分被裁切
 const DEFAULT_GROUP_NAME = '未分组' // 缺少组别信息的历史条目统一归到“未分组”，保证所有条目都能落进某个分组
 const DEFAULT_GROUP_COLOR = '#dcdfe6' // 未分组条目继续使用中性色点，避免和已有组色混淆
 const activeHistoricalGroupTabName = ref(HISTORICAL_GROUP_ALL_TAB_NAME) // 当前激活的历史分组单独维护在组件内部，切组时不再依赖父层状态
@@ -233,13 +234,14 @@ onMounted(() => {
     <!-- 历史任务标题和说明固定同一行展示，避免用户不清楚当前区域已改成按组分页查看 -->
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
       <span style="font-size: 14px; font-weight: 600; color: #303133;">历史未完成</span>
-      <span style="font-size: 12px; color: #909399;">按组别查看，组内每页 4 条，最早未完成的在前</span>
+      <span style="font-size: 12px; color: #909399;">按组别查看，组内每页 4 条，当前 {{ activeHistoricalGroupSummary }} 条</span>
     </div>
 
-    <!-- 有历史任务时改成左侧分组右侧列表的布局，尽量对齐参考面板的浏览方式 -->
-    <div v-if="props.historicalPendingTasks.length"
-      style="padding: 6px; border-radius: 16px; background: rgba(247, 249, 252, 0.9); border: 1px solid rgba(31, 35, 41, 0.06);">
-      <div style="display: flex; align-items: flex-start; gap: 12px;">
+    <!-- 历史任务容器无论是否有数据都固定同一高度，避免页面因为空状态和列表状态来回跳动 -->
+    <div
+      :style="`height: ${HISTORICAL_GROUP_LIST_HEIGHT + HISTORICAL_GROUP_PANEL_EXTRA_HEIGHT}px; min-height: ${HISTORICAL_GROUP_LIST_HEIGHT + HISTORICAL_GROUP_PANEL_EXTRA_HEIGHT}px; max-height: ${HISTORICAL_GROUP_LIST_HEIGHT + HISTORICAL_GROUP_PANEL_EXTRA_HEIGHT}px; padding: 6px; border-radius: 16px; background: rgba(247, 249, 252, 0.9); border: 1px solid rgba(31, 35, 41, 0.06); box-sizing: border-box; overflow: hidden;`">
+      <!-- 有历史任务时改成左侧分组右侧列表的布局，尽量对齐参考面板的浏览方式 -->
+      <div v-if="props.historicalPendingTasks.length" style="display: flex; align-items: flex-start; gap: 12px;">
         <div data-task-create-historical-group-list="true"
           :style="`flex: 0 0 116px; width: 116px; min-width: 116px; max-width: 116px; height: ${HISTORICAL_GROUP_LIST_HEIGHT}px; max-height: ${HISTORICAL_GROUP_LIST_HEIGHT}px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: none; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; box-sizing: border-box;`">
           <div v-for="groupTab in historicalGroupTabs" :key="groupTab.groupName"
@@ -323,11 +325,11 @@ onMounted(() => {
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- 没有历史未完成任务时给出明确空状态，避免用户误以为列表区域没有渲染 -->
-    <div v-else style="padding: 10px 12px; border-radius: 10px; background: rgba(248, 249, 252, 0.5); color: #909399; font-size: 12px;">
-      暂无历史未完成任务
+      <!-- 没有历史未完成任务时也保留同一面板高度，并用空状态组件占位避免视觉过空 -->
+      <div v-else style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;">
+        <el-empty description="暂无历史未完成任务" :image-size="72"></el-empty>
+      </div>
     </div>
   </div>
 </template>

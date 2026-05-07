@@ -14,9 +14,9 @@ CornerTODO 是一个桌面待办应用，适合把每日任务、历史未完成
 ## 下载地址
 
 - Release 页面：
-  [v0.1-beta.2](https://gitee.com/twilight-and-morning-mist/corner-todo/releases/tag/v0.1-beta.2)
+  [v0.1-beta.3](https://gitee.com/twilight-and-morning-mist/corner-todo/releases/tag/v0.1-beta.3)
 - exe 直链下载：
-  [CornerTODO-Setup-0.1.0-beta.2.exe](https://gitee.com/twilight-and-morning-mist/corner-todo/releases/download/v0.1-beta.2/CornerTODO-Setup-0.1.0-beta.2.exe)
+  [CornerTODO-Setup-0.1.0-beta.3.exe](https://gitee.com/twilight-and-morning-mist/corner-todo/releases/download/v0.1-beta.2/CornerTODO-Setup-0.1.0-beta.3.exe)
 
 ## 使用说明
 

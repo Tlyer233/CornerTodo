@@ -155,6 +155,14 @@ const triggerAppUpdateCheck = async () => {
   applyAppUpdateStatus(await window.api.checkAppForUpdates()) // 点击按钮后立即让主进程发起更新检查，并先同步一次返回快照减少界面等待感
 } // “检查更新”按钮统一走这里发起主进程自动更新链路，避免模板里直接调用 IPC 细节
 
+const todoStorageLocationTooltipContent = computed(() => `当前存储位置: ${todoStorageDir.value || '读取中...'}`) // 打开存储位置按钮悬停时统一显示当前真实目录，替代底部常驻路径文案
+
+const selectTodoStorageLocationTooltipContent = computed(() => `当前存储位置: ${todoStorageDir.value || '读取中...'}`) // 选择存储位置按钮悬停时也复用同一路径提示，避免用户切换目录前不知道当前目录
+
+const gitSyncTooltipContent = computed(() => `同步状态: ${gitSyncStatus.value.lastMessage || (gitSyncStatus.value.isConfigured ? '已配置自动同步' : '尚未配置数据同步')}${gitSyncStatus.value.remoteUrl ? `\n远程仓库: ${gitSyncStatus.value.remoteUrl}` : ''}`) // 数据同步按钮悬停时把最近结果和远程地址合并展示，替代底部两行状态说明
+
+const appUpdateTooltipContent = computed(() => `更新状态: ${appUpdateStatus.value.message}`) // 检查更新按钮悬停时只显示最近一次更新结论，替代底部更新状态常驻文案
+
 const openTodoStorageLocation = async () => {
   const openResult = await window.api.openTodoStorageLocation()
   todoStorageDir.value = openResult.storageDir // 打开目录成功或失败都同步最新路径，避免页面停留在旧目录提示
@@ -472,20 +480,21 @@ onBeforeUnmount(() => {
 
     <!-- 底部按钮区 -->
     <div style="margin-top: 10px;">
-      <el-button round @click="openTodoStorageLocation">打开存储位置</el-button>
-      <el-button round @click="selectTodoStorageLocation">选择存储位置</el-button>
-      <el-button round :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing" @click="triggerGitSync">{{ gitSyncStatus.isSyncing ?
-        '数据同步中' : '数据同步' }}</el-button>
-      <el-button round :loading="isAppUpdateBusy" :disabled="isAppUpdateBusy" @click="triggerAppUpdateCheck">{{ appUpdateButtonText }}</el-button>
-      <!-- 当前目录只做页面内轻量展示，方便用户确认这两个按钮操作的是哪一个真实文件夹 -->
-      <div style="margin-top: 8px; color: #909399; font-size: 12px; line-height: 1.6;">当前存储位置: {{ todoStorageDir || '读取中...' }}</div>
-      <!-- Git 同步状态轻量展示最近结果和远程地址，方便用户确认自动 push 当前是否已启用 -->
-      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">同步状态: {{ gitSyncStatus.lastMessage ||
-        (gitSyncStatus.isConfigured ? '已配置自动同步' : '尚未配置数据同步') }}</div>
-      <!-- 已配置远程地址后把当前仓库地址轻量展示出来，方便用户核对后续 push 目标是否正确 -->
-      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">远程仓库: {{ gitSyncStatus.remoteUrl || '未配置' }}</div>
-      <!-- 应用更新状态轻量展示当前最近结果，方便用户在不打开进度弹窗时也能看到最后一次检查结论 -->
-      <div style="margin-top: 4px; color: #909399; font-size: 12px; line-height: 1.6;">更新状态: {{ appUpdateStatus.message }}</div>
+      <el-tooltip :content="todoStorageLocationTooltipContent" placement="top" effect="light" popper-class="todo-text-tooltip" :show-after="60"
+        :hide-after="0">
+        <el-button round @click="openTodoStorageLocation">打开存储位置</el-button>
+      </el-tooltip>
+      <el-tooltip :content="selectTodoStorageLocationTooltipContent" placement="top" effect="light" popper-class="todo-text-tooltip" :show-after="60"
+        :hide-after="0">
+        <el-button round @click="selectTodoStorageLocation">选择存储位置</el-button>
+      </el-tooltip>
+      <el-tooltip :content="gitSyncTooltipContent" placement="top" effect="light" popper-class="todo-text-tooltip" :show-after="60" :hide-after="0">
+        <el-button round :loading="gitSyncStatus.isSyncing" :disabled="gitSyncStatus.isSyncing" @click="triggerGitSync">{{ gitSyncStatus.isSyncing ?
+          '数据同步中' : '数据同步' }}</el-button>
+      </el-tooltip>
+      <el-tooltip :content="appUpdateTooltipContent" placement="top" effect="light" popper-class="todo-text-tooltip" :show-after="60" :hide-after="0">
+        <el-button round :loading="isAppUpdateBusy" :disabled="isAppUpdateBusy" @click="triggerAppUpdateCheck">{{ appUpdateButtonText }}</el-button>
+      </el-tooltip>
     </div>
 
     <el-dialog v-model="gitRemoteUrlDialogVisible" title="配置数据同步" width="640px" :close-on-click-modal="false"
