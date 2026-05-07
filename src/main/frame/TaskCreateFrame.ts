@@ -40,7 +40,7 @@ export class TaskCreateFrame {
       modal: true, // 新建任务窗口存在期间阻塞父主窗口交互，满足打开后不能继续操作主窗口的要求
       ...(process.platform === 'linux' ? { icon: this.iconPath } : {}), // Linux 平台补充应用图标，和主窗口逻辑一致
       webPreferences: {
-        preload: join(__dirname, '../preload/index.js'), // 子窗口继续复用同一份 preload 桥接
+        preload: join(__dirname, '../preload/index.js'), // electron-vite 会把主进程打成 out/main/index.js，因此这里统一回到相对 out/main 的上一级同级 preload 目录，保证开发态和安装包都能命中
         sandbox: false // 与主窗口保持一致，允许 preload 使用 Node 能力
       }
     })

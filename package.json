@@ -1,6 +1,6 @@
 {
     "name": "corner-todo",
-    "version": "1.0.0",
+    "version": "0.1.0-beta.1",
     "description": "CornerTODO desktop application",
     "main": "./out/main/index.js",
     "author": "1594365335@qq.com",
@@ -51,7 +51,7 @@
         "productName": "CornerTODO",
         "artifactName": "${productName}-Setup-${version}.${ext}",
         "directories": {
-            "output": "dist"
+            "output": "release-dist"
         },
         "files": [
             "out/**/*",

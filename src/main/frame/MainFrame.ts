@@ -24,7 +24,7 @@ export class MainFrame {
       skipTaskbar: true, // 主窗口继续不占任务栏，只保留托盘入口
       ...(process.platform === 'linux' ? { icon: this.iconPath } : {}), // Linux 平台补充应用图标，和原有逻辑一致
       webPreferences: {
-        preload: join(__dirname, '../preload/index.js'), // 主窗口继续挂载同一份 preload 桥接
+        preload: join(__dirname, '../preload/index.js'), // electron-vite 会把主进程打成 out/main/index.js，因此这里统一回到相对 out/main 的上一级同级 preload 目录，保证开发态和安装包都能命中
         sandbox: false // 与项目当前模板保持一致，允许 preload 使用 Node 能力
       }
     })

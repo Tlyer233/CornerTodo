@@ -40,7 +40,7 @@ export class ReportPanelFrame {
       modal: true, // 报告窗口打开期间阻塞父窗口交互，行为上继续仿照现有弹窗窗口
       ...(process.platform === 'linux' ? { icon: this.iconPath } : {}), // Linux 平台补充窗口图标，和其它窗口保持一致
       webPreferences: {
-        preload: join(__dirname, '../preload/index.js'), // 报告窗口继续复用同一份 preload 桥接
+        preload: join(__dirname, '../preload/index.js'), // electron-vite 会把主进程打成 out/main/index.js，因此这里统一回到相对 out/main 的上一级同级 preload 目录，保证开发态和安装包都能命中
         sandbox: false // 与现有窗口保持一致，允许 preload 使用 Node 能力
       }
     })
