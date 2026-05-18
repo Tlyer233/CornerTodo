@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { AppUpdater } from './AppUpdater'
-import { GitSyncService } from './GitSyncService'
+import { AppUpdaterService } from './service/AppUpdaterService'
+import { GitSyncService } from './service/GitSyncService'
 import { MainWindowManager } from './MainWindowManager'
 import { ReportPanelWindowManager } from './ReportPanelWindowManager'
 import { TaskCreateWindowManager } from './TaskCreateWindowManager'
@@ -24,7 +24,7 @@ if (!hasSingleInstanceLock) {
     () => reportPanelWindowManager?.isWindowVisible() ?? false,
     () => reportPanelWindowManager?.closeWindow()
   ) // 主窗口管理器只协调主窗口与自动隐藏逻辑
-  const appUpdater = new AppUpdater(status => {
+  const appUpdater = new AppUpdaterService(status => {
     BrowserWindow.getAllWindows().forEach(window => {
       if (window.isDestroyed()) return // 广播更新状态前先过滤已销毁窗口，避免窗口关闭后继续向无效 webContents 发消息
       window.webContents.send('app-updater:status-changed', status) // 更新状态统一广播给所有窗口，让新建任务窗口也能实时显示检查、下载和安装进度

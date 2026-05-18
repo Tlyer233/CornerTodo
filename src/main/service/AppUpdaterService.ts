@@ -17,7 +17,7 @@ const createInitialUpdateStatus = (): AppUpdateStatus => ({
   percent: 0
 }) // 初始状态统一收口，避免构造函数和重置流程各自维护一份默认值导致字段漂移
 
-export class AppUpdater {
+export class AppUpdaterService {
   private readonly updateBaseUrl = process.env.CORNER_TODO_UPDATE_BASE_URL?.trim() || DEFAULT_UPDATE_BASE_URL // 更新源默认指向当前 Gitee 仓库的 raw 更新目录，同时保留环境变量覆盖入口方便后续切换到其它更新源
   private readonly emitStatus: (status: AppUpdateStatus) => void // 主进程把更新状态广播给所有窗口的能力由外部注入，避免更新器直接耦合窗口管理细节
   private hasStarted = false // 自动更新器只需要在应用就绪后启动一次，避免重复监听事件导致同一轮更新弹出多次提示

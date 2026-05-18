@@ -73,7 +73,6 @@ export class MainWindowManager {
     this.mainFrame.show() // 显示主窗口
     this.mainFrame.moveTop() // 强制提到最上层以覆盖当前活跃应用
     this.mainFrame.focus() // 聚焦主窗口，便于立即交互
-    console.log('[main-window] 主窗口已显示并聚焦')
   }
 
   togglePinState(): boolean {
@@ -128,7 +127,6 @@ export class MainWindowManager {
       if (this.isCursorInWindow()) return // 鼠标回到窗口内则取消隐藏
       if (this.mainFrame.isDestroyed()) return // 无有效窗口时不执行隐藏
       this.mainFrame.hide() // 满足条件后执行隐藏
-      console.log('[main-window] 鼠标离开主窗口，已自动隐藏')
     }, this.hideDelayMs)
   }
 
