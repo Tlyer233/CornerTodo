@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Top, CirclePlus, Histogram } from '@element-plus/icons-vue'
+import { Top, CirclePlus, Histogram ,SemiSelect} from '@element-plus/icons-vue'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LocalConfirmDialog from '../components/LocalConfirmDialog.vue'
 import TODOItemComponent from '../components/TODOItemComponent.vue'
@@ -103,6 +103,10 @@ const openReportPanelWindow = () => {
   void window.api.openReportPanelWindow() // 顶部打开报告按钮点击后打开居中的 Electron 报告窗口
 }
 
+const openTestWindow = () => {
+  void window.api.openTestPanelWindow()
+}
+
 const stopTaskCreatedListening = window.api.onTaskCreated(taskPayload => {
   console.log('[todo] 收到新建任务窗口提交结果:', taskPayload) // 子窗口提交完成后在主页面打印表单结果，便于核对新任务是否已正确回传
   void appendTaskFromWindow(taskPayload) // 接收到子窗口的组别和任务名称后立即插入主列表，后续由同步监听立刻写盘
@@ -162,7 +166,7 @@ watch(tasks, latestTasks => {
     <el-button :icon="CirclePlus" round @click="openTaskCreateWindow">新增任务</el-button>
 
     <el-button :icon="Histogram" round @click="openReportPanelWindow">打开报告</el-button>
-    <!-- <el-button circle @click ="openTestWindow"></el-button> -->
+    <el-button :icon="SemiSelect" circle @click ="openTestWindow"></el-button>
   </div>
   <!--滚动列表-->
   <!-- 任务列表由页面提供数据，组件只负责直接渲染和编辑 -->
