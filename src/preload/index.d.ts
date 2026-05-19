@@ -68,6 +68,7 @@ interface WindowApi {
   // ======================= 打开新增任务窗口 ==============================
   openTaskCreateWindow: () => Promise<void> // 打开居中的新建任务 Electron 子窗口
   openReportPanelWindow: () => Promise<void> // 打开居中的报告面板 Electron 子窗口
+  openTestPanelWindow: () => Promise<void> // 打开居中的测试面板 Electron 子窗口
   submitCreateTask: (taskPayload: CreateTaskEntity) => Promise<void> // 提交新建任务窗口采集到的组别和任务名称
 
 
@@ -92,6 +93,9 @@ interface WindowApi {
   saveFeishuAuthConfigAndAuthorize: (appId: string, appSecret: string) => Promise<{ success: boolean; requiresConfig?: boolean; message: string }> // 保存飞书 App ID / App Secret 后立即自动打开浏览器授权页
   startFeishuAuthorizationFlow: () => Promise<{ success: boolean; requiresConfig?: boolean; message: string }> // 已有配置时手动重新拉起浏览器飞书授权流程
   listFeishuPendingTasks: () => Promise<{ success: boolean; requiresConfig?: boolean; requiresAuthorization?: boolean; message: string; response?: unknown }> // 读取飞书全部未完成待办并返回聚合后的原始响应，供浏览器控制台直接打印
+  listFeishuSections: () => Promise<{ success: boolean; requiresConfig?: boolean; requiresAuthorization?: boolean; message: string; sections?: { guid: string; name: string; is_default: boolean; [key: string]: unknown }[] }> // 查询 my_tasks 下所有任务分组
+  listFeishuSectionTasks: (sectionGuid: string) => Promise<{ success: boolean; message: string; tasks?: { guid: string; summary?: string; completed_at?: string; [key: string]: unknown }[] }> // 查询指定分组的全部任务
+  listFeishuTaskSubtasks: (taskGuid: string) => Promise<{ success: boolean; message: string; subtasks?: { guid: string; summary?: string; completed_at?: string; [key: string]: unknown }[] }> // 查询指定主任务的子任务
   getAppUpdateStatus: () => Promise<AppUpdateStatus> // 获取当前自动更新状态快照，便于页面初始化时恢复最近一次检查或下载进度
   checkAppForUpdates: () => Promise<AppUpdateStatus> // 手动发起应用更新检查，并返回主进程当前最新状态
   onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void) => () => void // 监听新建任务子窗口提交结果，并返回解绑函数

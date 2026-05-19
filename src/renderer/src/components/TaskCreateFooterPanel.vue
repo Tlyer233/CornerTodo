@@ -62,7 +62,7 @@ const gitRemoteUrlDialogVisible = ref(false) // Git 远程地址输入弹框显�
 const gitRemoteUrlInput = ref('') // Git 远程地址输入草稿只在当前组件里使用，避免父层保留一次性表单状态
 const appUpdateStatus = ref<AppUpdateStatus>({ phase: 'idle', message: '尚未检查更新', version: '', percent: 0 }) // 应用更新状态统一缓存主进程快照，保证按钮文案和下载进度始终同步
 const appUpdateDialogVisible = ref(false) // 应用更新进度弹窗显隐只和底部更新流程有关，因此直接下沉到当前组件内部
-const feishuAuthStatus = ref<FeishuAuthStatus>({ hasAppConfig: false, hasAccessToken: false, hasRefreshToken: false, isAccessTokenValid: false, isRefreshing: false, isManualAuthRequired: false, appId: '', appSecret: '', scope: 'offline_access task:task:read', message: '尚未配置飞书认证信息', accessTokenExpiresAt: null, refreshTokenExpiresAt: null }) // 飞书认证状态统一缓存主进程快照，保证按钮文案、配置框和人工重授权提示都只认这一份真实状态
+const feishuAuthStatus = ref<FeishuAuthStatus>({ hasAppConfig: false, hasAccessToken: false, hasRefreshToken: false, isAccessTokenValid: false, isRefreshing: false, isManualAuthRequired: false, appId: '', appSecret: '', scope: 'offline_access task:task:read task:section:read', message: '尚未配置飞书认证信息', accessTokenExpiresAt: null, refreshTokenExpiresAt: null }) // 飞书认证状态统一缓存主进程快照，保证按钮文案、配置框和人工重授权提示都只认这一份真实状态
 const feishuConfigDialogVisible = ref(false) // 飞书 App ID 和 App Secret 配置弹窗显隐直接放在底部组件内部维护，满足用户要求写在当前组件里
 const feishuAppIdInput = ref('') // 飞书 App ID 输入草稿只在当前组件内部使用，避免父层继续保存一次性表单状态
 const feishuAppSecretInput = ref('') // 飞书 App Secret 输入草稿只在当前组件内部使用，避免父层接触敏感信息输入过程
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
       <div style="color: #606266; line-height: 1.6;">当前会使用 http://127.0.0.1:17863/feishu/auth/callback 作为授权回调地址，保存后将自动打开浏览器。</div>
       <el-input v-model="feishuAppIdInput" placeholder="请输入飞书 App ID" :disabled="feishuAuthStatus.isRefreshing"></el-input>
       <el-input v-model="feishuAppSecretInput" placeholder="请输入飞书 App Secret" :disabled="feishuAuthStatus.isRefreshing" show-password></el-input>
-      <div style="color: #909399; font-size: 12px; line-height: 1.6;">授权范围: {{ feishuAuthStatus.scope || 'offline_access task:task:read' }}</div>
+      <div style="color: #909399; font-size: 12px; line-height: 1.6;">授权范围: {{ feishuAuthStatus.scope || 'offline_access task:task:read task:section:read' }}</div>
       <div style="color: #909399; font-size: 12px; line-height: 1.6;">当前状态: {{ feishuAuthStatus.message }}</div>
     </div>
     <template #footer>
@@ -384,7 +384,7 @@ onBeforeUnmount(() => {
       <div style="color: #606266; line-height: 1.6;">{{ appUpdateStatus.message }}</div>
       <el-progress :percentage="Math.round(appUpdateStatus.percent)" :status="appUpdateProgressStatus"></el-progress>
       <div style="color: #909399; font-size: 12px; line-height: 1.6;">当前版本: {{ appUpdateStatus.version || '未返回版本号'
-      }}
+        }}
       </div>
       <div style="color: #909399; font-size: 12px; line-height: 1.6;">下载完成后将自动安装并重启应用</div>
     </div>

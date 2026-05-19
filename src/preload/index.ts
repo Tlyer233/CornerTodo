@@ -67,6 +67,7 @@ const api = {
   togglePinState: (): Promise<boolean> => ipcRenderer.invoke('window:toggle-pin'), // 切换置顶并返回切换后的真实状态
   openTaskCreateWindow: (): Promise<void> => ipcRenderer.invoke('window:open-task-create'), // 主页面顶部新增按钮打开居中的新建任务子窗口
   openReportPanelWindow: (): Promise<void> => ipcRenderer.invoke('window:open-report-panel'), // 主页面顶部打开报告按钮打开居中的报告子窗口
+  openTestPanelWindow: (): Promise<void> => ipcRenderer.invoke('window:open-test-panel'), // 测试按钮打开居中的测试面板子窗口
   submitCreateTask: (taskPayload: CreateTaskEntity): Promise<void> => ipcRenderer.invoke('todo:create-task-submit', taskPayload), // 新建任务窗口把组别和任务名称提交给主进程转发回主页面
   readTaskGroups: (): Promise<TaskGroupEntity[]> => ipcRenderer.invoke('task-group:read'), // 读取固定 TaskGroup.json 中的全部任务组配置
   saveTaskGroups: (taskGroups: TaskGroupEntity[]): Promise<TaskGroupEntity[]> => ipcRenderer.invoke('task-group:save', taskGroups), // 批量保存任务组配置时统一覆盖固定任务组文件
@@ -89,6 +90,9 @@ const api = {
   saveFeishuAuthConfigAndAuthorize: (appId: string, appSecret: string): Promise<{ success: boolean; requiresConfig?: boolean; message: string }> => ipcRenderer.invoke('feishu-auth:save-config-and-authorize', appId, appSecret), // 首次补全或修改飞书 app 凭据后立即保存并自动打开浏览器授权页
   startFeishuAuthorizationFlow: (): Promise<{ success: boolean; requiresConfig?: boolean; message: string }> => ipcRenderer.invoke('feishu-auth:start-authorization'), // 已有配置但需要手动重新授权时统一让主进程拉起浏览器授权链路
   listFeishuPendingTasks: (): Promise<{ success: boolean; requiresConfig?: boolean; requiresAuthorization?: boolean; message: string; response?: unknown }> => ipcRenderer.invoke('feishu-auth:list-pending-tasks'), // 飞书按钮点击后让主进程确保 token 可用并读取全部未完成待办，返回原始响应给浏览器控制台打印
+  listFeishuSections: (): Promise<{ success: boolean; requiresConfig?: boolean; requiresAuthorization?: boolean; message: string; sections?: { guid: string; name: string; is_default: boolean; [key: string]: unknown }[] }> => ipcRenderer.invoke('feishu-auth:list-sections'), // 测试面板查询 my_tasks 下所有分组
+  listFeishuSectionTasks: (sectionGuid: string): Promise<{ success: boolean; message: string; tasks?: { guid: string; summary?: string; completed_at?: string; [key: string]: unknown }[] }> => ipcRenderer.invoke('feishu-auth:list-section-tasks', sectionGuid), // 测试面板查询指定分组的全部任务
+  listFeishuTaskSubtasks: (taskGuid: string): Promise<{ success: boolean; message: string; subtasks?: { guid: string; summary?: string; completed_at?: string; [key: string]: unknown }[] }> => ipcRenderer.invoke('feishu-auth:list-task-subtasks', taskGuid), // 测试面板查询指定主任务的子任务
   getAppUpdateStatus: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:get-status'), // 页面打开时先读取当前自动更新状态快照，避免错过主进程已发生的检查或下载进度
   checkAppForUpdates: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:check-for-updates'), // “检查更新”按钮统一让主进程发起远程更新检查并返回最新状态
   onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void): (() => void) => {

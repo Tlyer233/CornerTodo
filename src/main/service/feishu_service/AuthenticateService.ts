@@ -14,7 +14,8 @@ const FEISHU_AUTH_CALLBACK_URL = `http://${FEISHU_AUTH_CALLBACK_HOST}:${FEISHU_A
 const FEISHU_AUTHORIZE_URL = 'https://accounts.feishu.cn/open-apis/authen/v1/authorize' // 飞书获取授权码页面地址固定来自官方 OAuth 文档
 const FEISHU_TOKEN_URL = 'https://open.feishu.cn/open-apis/authen/v2/oauth/token' // 飞书获取和刷新 user_access_token 共用同一个 token 端点
 const FEISHU_TASK_LIST_URL = 'https://open.feishu.cn/open-apis/task/v2/tasks' // 飞书待办列表接口固定来自官方 task/list 文档，后续所有待办读取统一走这个端点
-const FEISHU_REQUIRED_SCOPE = 'offline_access task:task:read' // 当前先只申请离线访问和任务读取权限，既满足自动刷新又对齐后续任务列表拉取场景
+const FEISHU_SECTIONS_URL = 'https://open.feishu.cn/open-apis/task/v2/sections' // 飞书任务分组列表接口，查询 my_tasks 所有分组
+const FEISHU_REQUIRED_SCOPE = 'offline_access task:task:read task:section:read task:section:write' // 离线刷新+任务读写+分组读取，覆盖待办列表和分组/子任务查询场景
 const FEISHU_REFRESH_LEAD_TIME_MS = 10 * 60 * 1000 // access_token 提前 10 分钟刷新，尽量避免用户操作时才撞到过期窗口
 const FEISHU_REFRESH_RETRY_DELAY_MS = 60 * 1000 // 网络抖动或飞书临时错误时 1 分钟后自动重试，避免短暂异常直接打断整条授权链路
 const FEISHU_MIN_REFRESH_DELAY_MS = 15 * 1000 // 定时器最小等待时间保留 15 秒，避免立即递归触发刷新造成日志风暴
@@ -90,6 +91,83 @@ interface FeishuTaskListResponse {
     }
     [key: string]: unknown
 } // 飞书 task/list 响应结构只声明当前聚合分页真正需要的字段，同时保留原始扩展字段不做裁剪
+
+interface FeishuSectionItem {
+    guid: string
+    name: string
+    is_default: boolean
+    [key: string]: unknown
+} // 飞书分组项当前只约束 guid、name 和 is_default，其余原始字段完整保留便于后续展示
+
+interface FeishuSectionListResponse {
+    code: number
+    msg: string
+    data?: {
+        items?: FeishuSectionItem[]
+        page_token?: string
+        has_more?: boolean
+        [key: string]: unknown
+    }
+    [key: string]: unknown
+} // 飞书 section/list 响应结构，保留原始扩展字段不做裁剪
+
+interface FeishuSectionTaskItem {
+    guid: string
+    summary?: string
+    completed_at?: string
+    [key: string]: unknown
+} // 分组任务项约束最小必要字段，其余原始字段完整保留
+
+interface FeishuSectionTaskListResponse {
+    code: number
+    msg: string
+    data?: {
+        items?: FeishuSectionTaskItem[]
+        page_token?: string
+        has_more?: boolean
+        [key: string]: unknown
+    }
+    [key: string]: unknown
+} // 飞书 section/tasks 响应结构，保留原始扩展字段
+
+interface FeishuSubtaskItem {
+    guid: string
+    summary?: string
+    completed_at?: string
+    [key: string]: unknown
+} // 子任务项约束最小必要字段，其余原始字段完整保留
+
+interface FeishuSubtaskListResponse {
+    code: number
+    msg: string
+    data?: {
+        items?: FeishuSubtaskItem[]
+        page_token?: string
+        has_more?: boolean
+        [key: string]: unknown
+    }
+    [key: string]: unknown
+} // 飞书 subtask/list 响应结构，保留原始扩展字段
+
+interface FeishuSectionListResult {
+    success: boolean
+    requiresConfig?: boolean
+    requiresAuthorization?: boolean
+    message: string
+    sections?: FeishuSectionItem[]
+} // 分组列表查询结果统一返回成功标记和分组数组，授权问题走 requiresConfig/requiresAuthorization 标记
+
+interface FeishuSectionTaskListResult {
+    success: boolean
+    message: string
+    tasks?: FeishuSectionTaskItem[]
+} // 分组任务查询结果只关注成功与否和任务数组，授权已由外层统一校验
+
+interface FeishuSubtaskListResult {
+    success: boolean
+    message: string
+    subtasks?: FeishuSubtaskItem[]
+} // 子任务查询结果只关注成功与否和子任务数组
 
 type FeishuStatusChangedCallback = (status: FeishuAuthStatus) => void
 type FeishuManualAuthRequiredCallback = (payload: { reason: string }) => void
@@ -492,6 +570,23 @@ export class AuthenticateService {
             await this.updateStatusMessage('尚未配置飞书 App ID 和 App Secret') // 缺少 app 配置时只更新状态文案，不直接触发人工重授权确认框
             return false
         }
+        const requiredScopes = FEISHU_REQUIRED_SCOPE.split(' ').filter(Boolean) // 将当前代码要求的权限拆成独立项便于逐项校验
+        const storedScopes = (this.authConfigCache.scope || '').split(' ').filter(Boolean) // 已授权 scope 同样拆成集合便于对比
+        const hasMissingScope = requiredScopes.some(required => !storedScopes.includes(required)) // 只要任一项缺失就说明旧 token 权限不足以覆盖当前需求
+        if (hasMissingScope && this.authConfigCache.accessToken) {
+            console.log('[feishu-auth] scope 不匹配，已授权:', this.authConfigCache.scope, '当前要求:', FEISHU_REQUIRED_SCOPE) // scope 变更时打印新旧值便于排查
+            await this.persistConfigToDisk({
+                accessToken: '',
+                accessTokenExpiresAt: undefined,
+                refreshToken: '',
+                refreshTokenExpiresAt: undefined,
+                scope: FEISHU_REQUIRED_SCOPE,
+                manualAuthRequired: true,
+                lastMessage: '飞书授权 scope 已更新，需要重新授权以获取新权限'
+            }) // scope 不匹配时清空旧 token 并标记需重授权，确保下次调用时走 markManualAuthRequired
+            await this.markManualAuthRequired('飞书授权 scope 已更新，需要重新授权以获取新权限')
+            return false
+        }
         if (!this.authConfigCache.refreshToken) {
             if (this.authConfigCache.accessToken && this.authConfigCache.accessTokenExpiresAt && this.authConfigCache.accessTokenExpiresAt > Date.now()) {
                 await this.updateStatusMessage('当前飞书 access_token 仍有效，但缺少 refresh_token，过期后需要重新授权') // 旧 token 还可用但无法自动续期时先明确记一条状态，方便用户理解为什么后续会被要求重新授权
@@ -588,4 +683,96 @@ export class AuthenticateService {
         await this.updateStatusMessage(`已读取 ${allItems.length} 条飞书未完成待办`)
         return { success: true, message: `已读取 ${allItems.length} 条飞书未完成待办`, response: aggregatedResponse }
     } // 待办列表读取统一复用当前认证守护链路，确保点击按钮时优先保证 access_token 可用后再分页拉取所有未完成待办
+
+    async listSections(): Promise<FeishuSectionListResult> {
+        const hasValidAccessToken = await this.ensureValidUserAccessToken('manual-check') // 复用现有 token 校验链路，确保 access_token 可用后再发起分组查询
+        if (!hasValidAccessToken || !this.authConfigCache.accessToken) {
+            if (!this.authConfigCache.appId || !this.authConfigCache.appSecret) return { success: false, requiresConfig: true, message: '当前缺少飞书 App ID 或 App Secret，请先补全后再读取分组' } // 缺少 app 配置时直接返回，让渲染层引导用户去配置
+            if (this.authConfigCache.manualAuthRequired || !this.authConfigCache.refreshToken) return { success: false, requiresAuthorization: true, message: this.authConfigCache.lastMessage || '当前需要先完成飞书浏览器授权后才能读取分组' } // refresh_token 已失效时引导用户重新授权
+            return { success: false, message: this.authConfigCache.lastMessage || '当前飞书 access_token 尚未就绪，请先完成认证' }
+        }
+        const allSections: FeishuSectionItem[] = []
+        let nextPageToken = ''
+        do {
+            const requestUrl = new URL(FEISHU_SECTIONS_URL) // 分组列表接口固定走 sections 端点
+            requestUrl.searchParams.set('resource_type', 'my_tasks') // 查询我的任务下的所有分组
+            requestUrl.searchParams.set('page_size', '100') // 单次最多取 100 条分组，足够覆盖绝大多数场景
+            if (nextPageToken) requestUrl.searchParams.set('page_token', nextPageToken)
+            const response = await fetch(requestUrl.toString(), {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${this.authConfigCache.accessToken}`, 'Content-Type': 'application/json; charset=utf-8' }
+            })
+            const responseText = await response.text()
+            let parsedResponse: FeishuSectionListResponse
+            try { parsedResponse = JSON.parse(responseText) as FeishuSectionListResponse }
+            catch { return { success: false, message: `飞书分组列表接口返回了无法解析的响应: ${responseText}` } }
+            if (parsedResponse.code !== 0) {
+                const errorMessage = parsedResponse.msg || `飞书分组列表读取失败，错误码: ${parsedResponse.code}`
+                console.log('[feishu-auth] 读取飞书分组列表失败:', parsedResponse.code, errorMessage) // 分组查询失败时打印完整错误便于排查
+                return { success: false, message: errorMessage }
+            }
+            allSections.push(...(parsedResponse.data?.items || [])) // 分页结果统一追加到同一数组
+            nextPageToken = parsedResponse.data?.has_more ? (parsedResponse.data?.page_token || '') : ''
+        } while (nextPageToken)
+        console.log('[feishu-auth] 已读取飞书全部分组数量:', allSections.length) // 成功拉完后打印总数
+        return { success: true, message: `已读取 ${allSections.length} 个飞书分组`, sections: allSections }
+    } // 分组列表查询复用 token 校验链路，分页拉取 my_tasks 下所有分组并返回聚合结果
+
+    async listSectionTasks(sectionGuid: string): Promise<FeishuSectionTaskListResult> {
+        const hasValidAccessToken = await this.ensureValidUserAccessToken('manual-check') // 分组任务查询前先确保 access_token 可用
+        if (!hasValidAccessToken || !this.authConfigCache.accessToken) return { success: false, message: '当前飞书 access_token 尚未就绪，请先完成认证' }
+        const allTasks: FeishuSectionTaskItem[] = []
+        let nextPageToken = ''
+        do {
+            const requestUrl = new URL(`${FEISHU_SECTIONS_URL}/${encodeURIComponent(sectionGuid)}/tasks`) // 查询指定分组的全部任务
+            requestUrl.searchParams.set('page_size', '100') // 单次取 100 条
+            if (nextPageToken) requestUrl.searchParams.set('page_token', nextPageToken)
+            const response = await fetch(requestUrl.toString(), {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${this.authConfigCache.accessToken}`, 'Content-Type': 'application/json; charset=utf-8' }
+            })
+            const responseText = await response.text()
+            let parsedResponse: FeishuSectionTaskListResponse
+            try { parsedResponse = JSON.parse(responseText) as FeishuSectionTaskListResponse }
+            catch { return { success: false, message: `飞书分组任务接口返回了无法解析的响应: ${responseText}` } }
+            if (parsedResponse.code !== 0) {
+                const errorMessage = parsedResponse.msg || `飞书分组任务读取失败，错误码: ${parsedResponse.code}`
+                console.log('[feishu-auth] 读取飞书分组任务失败:', sectionGuid, parsedResponse.code, errorMessage) // 打印分组 guid 和错误便于排查
+                return { success: false, message: errorMessage }
+            }
+            allTasks.push(...(parsedResponse.data?.items || [])) // 分页追加到聚合数组
+            nextPageToken = parsedResponse.data?.has_more ? (parsedResponse.data?.page_token || '') : ''
+        } while (nextPageToken)
+        console.log('[feishu-auth] 已读取飞书分组任务数量:', sectionGuid, allTasks.length) // 成功拉完后打印分组 guid 和任务总数
+        return { success: true, message: `已读取 ${allTasks.length} 条分组任务`, tasks: allTasks }
+    } // 分组任务查询统一按 section_guid 分页拉取所有任务，返回聚合结果
+
+    async listTaskSubtasks(taskGuid: string): Promise<FeishuSubtaskListResult> {
+        const hasValidAccessToken = await this.ensureValidUserAccessToken('manual-check') // 子任务查询前先确保 access_token 可用
+        if (!hasValidAccessToken || !this.authConfigCache.accessToken) return { success: false, message: '当前飞书 access_token 尚未就绪，请先完成认证' }
+        const allSubtasks: FeishuSubtaskItem[] = []
+        let nextPageToken = ''
+        do {
+            const requestUrl = new URL(`${FEISHU_TASK_LIST_URL}/${encodeURIComponent(taskGuid)}/subtasks`) // 查询指定主任务的全部子任务
+            requestUrl.searchParams.set('page_size', '100') // 单次取 100 条
+            if (nextPageToken) requestUrl.searchParams.set('page_token', nextPageToken)
+            const response = await fetch(requestUrl.toString(), {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${this.authConfigCache.accessToken}`, 'Content-Type': 'application/json; charset=utf-8' }
+            })
+            const responseText = await response.text()
+            let parsedResponse: FeishuSubtaskListResponse
+            try { parsedResponse = JSON.parse(responseText) as FeishuSubtaskListResponse }
+            catch { return { success: false, message: `飞书子任务接口返回了无法解析的响应: ${responseText}` } }
+            if (parsedResponse.code !== 0) {
+                const errorMessage = parsedResponse.msg || `飞书子任务读取失败，错误码: ${parsedResponse.code}`
+                console.log('[feishu-auth] 读取飞书子任务失败:', taskGuid, parsedResponse.code, errorMessage) // 打印父任务 guid 和错误便于排查
+                return { success: false, message: errorMessage }
+            }
+            allSubtasks.push(...(parsedResponse.data?.items || [])) // 分页追加到聚合数组
+            nextPageToken = parsedResponse.data?.has_more ? (parsedResponse.data?.page_token || '') : ''
+        } while (nextPageToken)
+        console.log('[feishu-auth] 已读取飞书子任务数量:', taskGuid, allSubtasks.length) // 成功拉完后打印父任务 guid 和子任务总数
+        return { success: true, message: `已读取 ${allSubtasks.length} 条子任务`, subtasks: allSubtasks }
+    } // 子任务查询统一按 task_guid 分页拉取所有子任务，返回聚合结果
 }

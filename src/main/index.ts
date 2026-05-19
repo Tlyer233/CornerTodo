@@ -7,6 +7,7 @@ import { GitSyncService } from './service/GitSyncService'
 import { MainWindowManager } from './MainWindowManager'
 import { ReportPanelWindowManager } from './ReportPanelWindowManager'
 import { TaskCreateWindowManager } from './TaskCreateWindowManager'
+import { TestPanelWindowManager } from './TestPanelWindowManager'
 import { createTaskGroup, deleteTaskGroup, readTaskGroups, saveTaskGroups, updateTaskGroup } from './todo/TaskGroupStorage'
 import { registerTodoDataChangeListener } from './todo/TodoDataChangeHook'
 import { deleteTodoTasksByDate, getTodoStorageLocation, listHistoricalPendingTasks, listTodoDateFiles, moveHistoricalTaskToToday, readTodoTasksByDate, saveTodoTasksByDate, setTodoStorageLocation } from './todo/TodoStorage'
@@ -18,6 +19,7 @@ if (!hasSingleInstanceLock) {
 } else {
   let taskCreateWindowManager: TaskCreateWindowManager | null = null // 新建任务窗口单独拆成独立管理器，避免继续塞回主窗口管理器
   let reportPanelWindowManager: ReportPanelWindowManager | null = null // 报告窗口单独拆成独立管理器，避免和其它窗口状态耦合
+  let testPanelWindowManager: TestPanelWindowManager | null = null // 测试面板窗口单独拆成独立管理器
   const mainWindowManager = new MainWindowManager(
     icon,
     () => taskCreateWindowManager?.isWindowVisible() ?? false,
@@ -46,6 +48,7 @@ if (!hasSingleInstanceLock) {
   }) // 飞书授权服务统一托管配置、OAuth 回调和 token 自动刷新，避免把飞书认证细节继续塞进主入口
   taskCreateWindowManager = new TaskCreateWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 新建任务窗口管理器独立负责创建与关闭逻辑
   reportPanelWindowManager = new ReportPanelWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 报告窗口管理器独立负责创建与关闭逻辑
+  testPanelWindowManager = new TestPanelWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 测试面板窗口管理器独立负责创建与关闭逻辑
   let appTray: Tray | null = null // 托盘实例引用，避免被 GC 回收导致图标消失
 
   registerTodoDataChangeListener(reason => gitSyncService.scheduleAutoSync(reason)) // 所有数据文件写盘完成后统一通知 Git 同步服务，只有完成首次配置后才真正自动 push
@@ -76,6 +79,10 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('window:open-report-panel', () => {
       console.log('[ipc] 收到打开报告窗口请求')
       reportPanelWindowManager?.openWindow() // 顶部打开报告按钮点击后由独立窗口管理器打开居中的报告窗口
+    })
+    ipcMain.handle('window:open-test-panel', () => {
+      console.log('[ipc] 收到打开测试面板窗口请求')
+      testPanelWindowManager?.openWindow()
     })
     ipcMain.handle('todo:create-task-submit', (_, taskPayload: { taskGroup: string; taskContext: string; counterValue?: number }) => {
       console.log('[ipc] 收到新建任务提交:', taskPayload)
@@ -150,6 +157,9 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('feishu-auth:save-config-and-authorize', (_, appId: string, appSecret: string) => feishuAuthService.saveAppConfigAndAuthorize(appId, appSecret)) // 首次补全或修改飞书 app 凭据后立即保存并自动打开浏览器授权，减少用户多一步点击
     ipcMain.handle('feishu-auth:start-authorization', () => feishuAuthService.startAuthorizationFlow()) // 已有配置但需要再次人工授权时统一走主进程浏览器授权入口，避免渲染层自己拼授权地址
     ipcMain.handle('feishu-auth:list-pending-tasks', () => feishuAuthService.listPendingTasks()) // 飞书按钮点击后统一由主进程先确保 access_token 可用，再分页读取全部未完成待办并把原始结果返回给渲染层
+    ipcMain.handle('feishu-auth:list-sections', () => feishuAuthService.listSections()) // 测试面板查询 my_tasks 下所有任务分组，统一走主进程确保 access_token 可用
+    ipcMain.handle('feishu-auth:list-section-tasks', (_, sectionGuid: string) => feishuAuthService.listSectionTasks(sectionGuid)) // 测试面板查询指定分组下的所有任务
+    ipcMain.handle('feishu-auth:list-task-subtasks', (_, taskGuid: string) => feishuAuthService.listTaskSubtasks(taskGuid)) // 测试面板查询指定主任务下的所有子任务
     ipcMain.handle('app-updater:get-status', () => appUpdater.getStatus()) // 新建任务窗口打开时先读取当前更新状态快照，避免晚于主进程创建窗口时丢失最近一次进度
     ipcMain.handle('app-updater:check-for-updates', () => appUpdater.checkForUpdates()) // “检查更新”按钮统一走主进程自动更新服务，保证远程请求和安装动作都在主进程执行
 
