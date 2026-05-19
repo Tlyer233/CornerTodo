@@ -46,6 +46,21 @@ interface AppUpdateStatus {
   percent: number
 } // 自动更新状态在 preload 侧内联声明，保证渲染层能直接拿到检查、下载和安装进度所需的最小字段
 
+interface FeishuAuthStatus {
+  hasAppConfig: boolean
+  hasAccessToken: boolean
+  hasRefreshToken: boolean
+  isAccessTokenValid: boolean
+  isRefreshing: boolean
+  isManualAuthRequired: boolean
+  appId: string
+  appSecret: string
+  scope: string
+  message: string
+  accessTokenExpiresAt: number | null
+  refreshTokenExpiresAt: number | null
+} // 飞书认证状态在 preload 侧内联声明，便于渲染层直接驱动配置弹窗、提示文案和手动重授权交互
+
 // 暴露给render的接口
 const api = {
   getPinState: (): Promise<boolean> => ipcRenderer.invoke('window:get-pin-state'), // 读取主进程真实置顶状态
@@ -70,6 +85,10 @@ const api = {
   getGitSyncStatus: (): Promise<{ isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }> => ipcRenderer.invoke('git-sync:get-status'), // 读取 Git 同步当前状态，页面用它控制按钮 loading、禁用和首次配置交互
   configureGitSyncRemoteAndSync: (remoteUrl: string): Promise<{ success: boolean; message: string }> => ipcRenderer.invoke('git-sync:configure-and-sync', remoteUrl), // 首次保存 HTTPS 远程地址后立即执行首次同步，避免页面层拆成两次操作
   manualGitSync: (): Promise<{ success: boolean; message: string }> => ipcRenderer.invoke('git-sync:manual-sync'), // 已完成首次配置后手动点击数据同步按钮时立即执行一次完整 push
+  getFeishuAuthStatus: (): Promise<FeishuAuthStatus> => ipcRenderer.invoke('feishu-auth:get-status'), // 读取飞书认证当前状态快照，页面用它决定弹配置框、展示说明和是否需要人工重授权
+  saveFeishuAuthConfigAndAuthorize: (appId: string, appSecret: string): Promise<{ success: boolean; requiresConfig?: boolean; message: string }> => ipcRenderer.invoke('feishu-auth:save-config-and-authorize', appId, appSecret), // 首次补全或修改飞书 app 凭据后立即保存并自动打开浏览器授权页
+  startFeishuAuthorizationFlow: (): Promise<{ success: boolean; requiresConfig?: boolean; message: string }> => ipcRenderer.invoke('feishu-auth:start-authorization'), // 已有配置但需要手动重新授权时统一让主进程拉起浏览器授权链路
+  listFeishuPendingTasks: (): Promise<{ success: boolean; requiresConfig?: boolean; requiresAuthorization?: boolean; message: string; response?: unknown }> => ipcRenderer.invoke('feishu-auth:list-pending-tasks'), // 飞书按钮点击后让主进程确保 token 可用并读取全部未完成待办，返回原始响应给浏览器控制台打印
   getAppUpdateStatus: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:get-status'), // 页面打开时先读取当前自动更新状态快照，避免错过主进程已发生的检查或下载进度
   checkAppForUpdates: (): Promise<AppUpdateStatus> => ipcRenderer.invoke('app-updater:check-for-updates'), // “检查更新”按钮统一让主进程发起远程更新检查并返回最新状态
   onTaskCreated: (callback: (taskPayload: CreateTaskEntity) => void): (() => void) => {
@@ -91,6 +110,16 @@ const api = {
     const listener = (_event, status: { isConfigured: boolean; isSyncing: boolean; hasPendingSync: boolean; remoteUrl: string; branch: string; lastMessage: string; lastResult: 'idle' | 'success' | 'warning' | 'error' }) => callback(status) // 主进程同步状态变化后立即回推给页面，保证按钮 loading 和禁用状态实时跟上真实 push 进度
     ipcRenderer.on('git-sync:status-changed', listener)
     return () => ipcRenderer.removeListener('git-sync:status-changed', listener) // 页面卸载时同步解绑 Git 同步状态监听，避免窗口重复打开后叠加多份订阅
+  },
+  onFeishuAuthStatusChanged: (callback: (status: FeishuAuthStatus) => void): (() => void) => {
+    const listener = (_event, status: FeishuAuthStatus) => callback(status) // 主进程飞书认证状态变化后立即回推给页面，保证配置框、按钮文案和授权说明始终跟随真实状态
+    ipcRenderer.on('feishu-auth:status-changed', listener)
+    return () => ipcRenderer.removeListener('feishu-auth:status-changed', listener) // 页面卸载时同步解绑飞书认证状态监听，避免窗口重复打开后叠加多份订阅
+  },
+  onFeishuManualAuthRequired: (callback: (payload: { reason: string }) => void): (() => void) => {
+    const listener = (_event, payload: { reason: string }) => callback(payload) // 主进程判断 refresh_token 无法继续自动续期时，立即通知页面弹本地确认框让用户决定是否前往浏览器授权
+    ipcRenderer.on('feishu-auth:manual-reauth-required', listener)
+    return () => ipcRenderer.removeListener('feishu-auth:manual-reauth-required', listener) // 页面卸载时同步解绑飞书人工重授权监听，避免重复弹出确认框
   },
   onAppUpdateStatusChanged: (callback: (status: AppUpdateStatus) => void): (() => void) => {
     const listener = (_event, status: AppUpdateStatus) => callback(status) // 主进程自动更新状态一旦变化就立即回推给页面，保证进度条和按钮文案始终跟上真实下载进度

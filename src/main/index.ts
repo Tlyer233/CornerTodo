@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from 'electron
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { AppUpdaterService } from './service/AppUpdaterService'
+import { AuthenticateService } from './service/feishu_service/AuthenticateService'
 import { GitSyncService } from './service/GitSyncService'
 import { MainWindowManager } from './MainWindowManager'
 import { ReportPanelWindowManager } from './ReportPanelWindowManager'
@@ -31,6 +32,18 @@ if (!hasSingleInstanceLock) {
     })
   }) // 应用内自动更新单独交给独立服务，避免把更新检测和业务 IPC 混杂在主入口里难以维护
   const gitSyncService = new GitSyncService() // Git 数据同步统一交给独立主进程服务，避免把 Git 初始化、push 队列和 IPC 细节散落到各个存储模块
+  const feishuAuthService = new AuthenticateService(status => {
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (window.isDestroyed()) return // 飞书认证状态广播前先过滤已销毁窗口，避免窗口关闭后继续向无效 webContents 发消息
+      window.webContents.send('feishu-auth:status-changed', status) // 飞书认证状态统一广播给全部窗口，保证主窗口和新建任务窗口看到同一份实时状态
+    })
+  }, payload => {
+    mainWindowManager.showAndFocus() // 一旦必须人工重新授权，就立即拉起主窗口让用户能第一时间看到确认提示并继续授权
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (window.isDestroyed()) return // 人工重授权提示只发给当前仍有效的窗口，避免关闭窗口后继续收到旧事件
+      window.webContents.send('feishu-auth:manual-reauth-required', payload) // 需要人工重授权时统一广播事件给渲染层，由本地确认框决定是否打开浏览器
+    })
+  }) // 飞书授权服务统一托管配置、OAuth 回调和 token 自动刷新，避免把飞书认证细节继续塞进主入口
   taskCreateWindowManager = new TaskCreateWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 新建任务窗口管理器独立负责创建与关闭逻辑
   reportPanelWindowManager = new ReportPanelWindowManager(icon, () => mainWindowManager.getWindow() ?? mainWindowManager.createWindow()) // 报告窗口管理器独立负责创建与关闭逻辑
   let appTray: Tray | null = null // 托盘实例引用，避免被 GC 回收导致图标消失
@@ -133,11 +146,16 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('git-sync:get-status', () => gitSyncService.getStatus()) // 页面打开时统一读取 Git 同步当前状态，保证按钮 loading 和是否已配置直接对齐主进程真实值
     ipcMain.handle('git-sync:configure-and-sync', (_, remoteUrl: string) => gitSyncService.configureRemoteAndSync(remoteUrl)) // 首次配置 HTTPS 远程地址后立即执行首次同步，满足用户只点一次按钮就把数据推上去的要求
     ipcMain.handle('git-sync:manual-sync', () => gitSyncService.manualSync()) // 已配置远程地址后手动点击“数据同步”统一走这一条主进程同步入口
+    ipcMain.handle('feishu-auth:get-status', () => feishuAuthService.getStatus()) // 渲染层读取飞书认证状态快照时统一走主进程服务，保证按钮、配置框和确认框都只认这一份真实状态
+    ipcMain.handle('feishu-auth:save-config-and-authorize', (_, appId: string, appSecret: string) => feishuAuthService.saveAppConfigAndAuthorize(appId, appSecret)) // 首次补全或修改飞书 app 凭据后立即保存并自动打开浏览器授权，减少用户多一步点击
+    ipcMain.handle('feishu-auth:start-authorization', () => feishuAuthService.startAuthorizationFlow()) // 已有配置但需要再次人工授权时统一走主进程浏览器授权入口，避免渲染层自己拼授权地址
+    ipcMain.handle('feishu-auth:list-pending-tasks', () => feishuAuthService.listPendingTasks()) // 飞书按钮点击后统一由主进程先确保 access_token 可用，再分页读取全部未完成待办并把原始结果返回给渲染层
     ipcMain.handle('app-updater:get-status', () => appUpdater.getStatus()) // 新建任务窗口打开时先读取当前更新状态快照，避免晚于主进程创建窗口时丢失最近一次进度
     ipcMain.handle('app-updater:check-for-updates', () => appUpdater.checkForUpdates()) // “检查更新”按钮统一走主进程自动更新服务，保证远程请求和安装动作都在主进程执行
 
     // ======================== 托盘 ====================================
     mainWindowManager.createWindow() // 启动时先创建隐藏窗口，保持托盘常驻后台
+    void feishuAuthService.initialize() // 应用启动后立即恢复飞书 OAuth 回调服务和 token 自动刷新守护，尽量避免因为重启错过 refresh_token 轮换时机
     if (!is.dev) appUpdater.start() // 正式打包环境启动时先绑定自动更新监听，但不主动检查，改成由按钮显式触发
     appTray = new Tray(icon) // 创建托盘图标入口
     appTray.setToolTip('CornerTODO') // 托盘悬浮提示文案

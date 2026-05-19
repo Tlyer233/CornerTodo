@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { Top, CirclePlus, Histogram } from '@element-plus/icons-vue'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import LocalConfirmDialog from '../components/LocalConfirmDialog.vue'
 import TODOItemComponent from '../components/TODOItemComponent.vue'
 import type { CreateTaskEntity } from '../types/createTaskEntity'
 import { createTaskGroup, readTaskGroups, type TaskGroupEntity } from '../types/taskGroupEntity'
 import { formatTodoTaskTime, readTodoTasksByDate, saveTodoTasksByDate, type TodoTask } from '../types/todoEntity'
+
+const mainConfirmDialogRef = ref<InstanceType<typeof LocalConfirmDialog> | null>(null) // 主窗口单独挂一份本地确认框实例，保证应用启动后即使新建窗口没开也能弹飞书重授权确认
 
 // =================  置顶 ===========================
 const topType = ref('') // 按钮样式始终映射主进程的真实置顶状态
@@ -115,6 +118,21 @@ const stopTodayTasksChangedListening = window.api.onTodayTasksChanged(() => {
   void loadTodayTasks()
 })
 
+const stopFeishuManualAuthRequiredListening = window.api.onFeishuManualAuthRequired(payload => {
+  void (async () => {
+    console.log('[feishu-auth] 主窗口收到人工重授权提示:', payload.reason) // 主进程判断 refresh_token 无法继续自动续期时，主窗口立即打印原因便于控制台核对触发源
+    const confirmed = await mainConfirmDialogRef.value?.openConfirm({
+      title: '飞书需要重新授权',
+      message: `${payload.reason}\n\n是否立即前往浏览器重新授权？`,
+      confirmButtonText: '立即前往',
+      cancelButtonText: '稍后再说'
+    }) || false // 主窗口统一复用本地确认框承接飞书手动重授权确认，避免应用启动时只能依赖新建窗口接收提示
+    if (!confirmed) return
+    const authorizeResult = await window.api.startFeishuAuthorizationFlow()
+    console.log('[feishu-auth] 主窗口触发浏览器重新授权结果:', authorizeResult) // 用户确认后把主进程返回结果打到日志里，便于核对浏览器授权页是否已成功拉起
+  })()
+}) // 应用运行期间只要必须人工重授权，就让主窗口也能稳定接住提示，避免只在新建窗口里处理导致漏弹
+
 onMounted(() => {
   void syncTopType() // 页面挂载后立即同步一次离开隐藏开关状态
   void initializeTaskData() // 页面挂载后先串行初始化任务组和今日任务，避免并发读取导致 groupId 和组快照状态不一致
@@ -124,6 +142,7 @@ onBeforeUnmount(() => {
   stopTaskCreatedListening() // 页面卸载前取消子窗口提交监听，避免重复注册导致同一任务被插入多次
   stopTaskGroupsChangedListening() // 页面卸载前取消任务组变更监听，避免主窗口重建后重复触发同一轮刷新
   stopTodayTasksChangedListening() // 页面卸载前取消今日任务变更监听，避免历史任务搬运后触发多次重复刷新
+  stopFeishuManualAuthRequiredListening() // 页面卸载前取消飞书人工重授权监听，避免主窗口重建后重复弹出同一轮确认框
 })
 
 watch(tasks, latestTasks => {
@@ -133,6 +152,7 @@ watch(tasks, latestTasks => {
 </script>
 
 <template>
+  <LocalConfirmDialog ref="mainConfirmDialogRef"></LocalConfirmDialog>
   <!--顶部导航栏-->
   <!-- 顶部区域统一放置窗口控制和新建任务入口 -->
   <div style="display: flex; align-items: center; ; margin-bottom: 5px;">
@@ -142,6 +162,7 @@ watch(tasks, latestTasks => {
     <el-button :icon="CirclePlus" round @click="openTaskCreateWindow">新增任务</el-button>
 
     <el-button :icon="Histogram" round @click="openReportPanelWindow">打开报告</el-button>
+    <!-- <el-button circle @click ="openTestWindow"></el-button> -->
   </div>
   <!--滚动列表-->
   <!-- 任务列表由页面提供数据，组件只负责直接渲染和编辑 -->

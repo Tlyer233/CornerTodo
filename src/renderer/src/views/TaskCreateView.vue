@@ -8,6 +8,13 @@ import TaskCreateHistoricalPanel from '../components/TaskCreateHistoricalPanel.v
 import { createTaskGroup, deleteTaskGroup, readTaskGroups, updateTaskGroup, type TaskGroupEntity } from '../types/taskGroupEntity'
 import { type HistoricalPendingTaskItem } from '../types/todoEntity'
 
+interface ConfirmDialogOptions {
+  title: string
+  message: string
+  confirmButtonText?: string
+  cancelButtonText?: string
+} // 当前页面会把本地确认框透传给底部组件复用，因此这里补一份最小确认框入参结构避免继续写死单一文案
+
 const taskGroup = ref('') // 新建任务窗口单独维护组别输入，提交后由主页面决定实际分组颜色
 const newTaskGroup = ref('') // 第二行单独维护新增组别输入，避免和任务提交选择框互相覆盖
 const newTaskGroupIsCounter = ref(false) // 新增组别时单独记录是否计数组，避免普通组和计数组共用一套模糊表单
@@ -90,8 +97,6 @@ const createTaskGroupDraft = (taskGroupName: string, taskGroupColor: string): Ta
   counterInitialValue: normalizeFiniteNumber(newTaskGroupCounterInitialValue.value),
   counterUnit: newTaskGroupCounterUnit.value.trim()
 }) // 子窗口新增组别时直接使用组件回传的最终颜色和其它草稿创建任务组，避免父层继续维护颜色 UI 状态
-
-const getTaskGroupById = (groupId: string) => taskGroups.value.find(item => item.groupId === groupId) // 组别编辑和删除都统一按 groupId 找目标项，避免改名后再靠组名匹配产生歧义
 
 const clearPendingTaskGroupClick = () => {
   if (pendingTaskGroupClickTimer.value === null) return // 当前没有待执行的单击选择时直接跳过，避免重复 clearTimeout
@@ -258,12 +263,12 @@ const closeTaskCreateWindow = () => {
   window.close() // 当前页面只运行在独立的新建任务子窗口里，因此直接关闭浏览器窗口即可结束当前录入流程
 } // 无标题栏后保留页面内显式退出入口，避免用户只能依赖系统快捷键关闭窗口
 
-const confirmTodoStorageLocationChange = async () => {
+const confirmTodoStorageLocationChange = async (options?: ConfirmDialogOptions) => {
   return await taskGroupConfirmRef.value?.openConfirm({
-    title: '修改存储位置',
-    message: '修改后历史数据将会丢失，确认继续吗？',
-    confirmButtonText: '继续修改',
-    cancelButtonText: '取消'
+    title: options?.title || '修改存储位置',
+    message: options?.message || '修改后历史数据将会丢失，确认继续吗？',
+    confirmButtonText: options?.confirmButtonText || '继续修改',
+    cancelButtonText: options?.cancelButtonText || '取消'
   }) || false // 底部组件发起目录切换前，仍统一复用父层本地确认框保证当前子窗口里的确认交互一致
 } // 目录切换确认逻辑继续留在父层轻薄封装成回调，避免子组件直接依赖确认框实例细节
 
